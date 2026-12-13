@@ -5,13 +5,16 @@ import {
   createKeys, unlockWithPassword, unlockWithRecoveryCode, changePassword, encryptJSON, decryptJSON, passwordHint,
 } from './crypto.js';
 import { loadVault, saveVault, keepBackupCopy, requestPersistence } from './store.js';
-import { defaultState, newTask, migrate, archiveSweep } from './model.js';
+import { defaultState, newTask, migrate, archiveSweep, pushUndo, applyUndo, addNoteLine, appendLog, isOpen } from './model.js';
 import { renderTaskList } from './list.js';
 import { renderHistory } from './history.js';
 import { initDetail } from './detail.js';
 import { initAlerts } from './alerts.js';
 import { checkBackupReminder, pickBackupFile, restoreBackup } from './backup.js';
-import { openSettings } from './settings.js';
+import { openSettings, applyTheme } from './settings.js';
+import { newFromPasteDialog, activityDialog, shortcutsDialog, startOfDaySummary } from './tools.js';
+import { dailyDriveCheck, restoreFromDriveAtLock } from './drive-ui.js';
+import { initShortcuts } from './shortcuts.js';
 import { el, $, toast, banner } from './ui.js';
 
 const app = {
@@ -20,6 +23,8 @@ const app = {
   header: null,
   selectedId: null,
   view: 'tasks',
+  listFilter: { filter: 'all', tag: '', query: '' },
+  visibleIds: [],
   onSettingsChanged: [],
   get unlocked() { return !!this.dk && !!this.state; },
 };
@@ -86,10 +91,60 @@ app.showView = function showView(view) {
 };
 
 app.deleteTask = function deleteTask(id) {
+  const task = app.task(id);
+  if (!task) return;
+  pushUndo(app.state, 'Delete', task);
   app.state.tasks = app.state.tasks.filter((t) => t.id !== id);
   app.select(null);
   app.changed();
-  toast('Task deleted');
+  toast('Task deleted', 2200, { label: 'Undo', onClick: () => app.undo() });
+};
+
+/** Put back the last remembered task (Undo button or Ctrl+Z). */
+app.undo = function undo() {
+  if (!app.unlocked) return;
+  app.detail.flush();
+  const entry = applyUndo(app.state);
+  if (!entry) { toast('Nothing to undo'); return; }
+  const t = app.task(entry.id);
+  app.showView(t && isOpen(t) ? 'tasks' : 'history');
+  if (t && isOpen(t)) app.clearFilters({ render: false });
+  app.select(entry.id);
+  app.changed();
+  toast(`Undone: ${entry.label}`);
+};
+
+app.setFilter = function setFilter(filter) {
+  app.listFilter.filter = filter;
+  app.showView('tasks');
+};
+
+app.clearFilters = function clearFilters({ render = true } = {}) {
+  app.listFilter = { filter: 'all', tag: '', query: '' };
+  $('#task-search').value = '';
+  if (render) app.renderLists();
+};
+
+app.newTask = function newTaskAction(fields = {}) {
+  const t = newTask(new Date(), app.state.settings, fields);
+  app.state.tasks.push(t);
+  app.clearFilters({ render: false });
+  app.showView('tasks');
+  app.select(t.id, { focusTitle: !fields.patient });
+  app.changed();
+  return t;
+};
+
+app.newFromPaste = async function newFromPaste() {
+  const r = await newFromPasteDialog(app);
+  if (!r) return;
+  const t = app.newTask({ patient: r.patient });
+  if (r.notesText.trim()) {
+    for (const line of r.notesText.replace(/\r/g, '').split('\n')) addNoteLine(t, line);
+    appendLog(t, 'pasted text added');
+    app.select(t.id);
+  }
+  app.changed();
 };
 
 app.applyTextSize = function applyTextSize(scale) {
@@ -146,7 +201,9 @@ function renderSetup() {
     err,
     go,
     el('p', { class: 'muted' }, 'Chrome reset and starting again? ',
-      el('button', { type: 'button', class: 'link', text: 'Restore from a backup file', onclick: restoreFromLock })),
+      el('button', { type: 'button', class: 'link', text: 'Restore from a backup file', onclick: restoreFromLock }),
+      ' or ',
+      el('button', { type: 'button', class: 'link', text: 'from Google Drive', onclick: restoreFromDriveLock })),
   );
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -275,6 +332,16 @@ async function restoreFromLock() {
   toast('Backup restored');
 }
 
+async function restoreFromDriveLock() {
+  const result = await restoreFromDriveAtLock();
+  if (!result) return;
+  app.dk = result.dk;
+  app.header = result.header;
+  app.state = result.state;
+  enterApp();
+  toast('Restored from Google Drive');
+}
+
 async function openVault(record, dk) {
   const raw = await decryptJSON(dk, record);
   const { state, migrated } = migrate(raw);
@@ -293,11 +360,14 @@ function enterApp() {
   app.applyTextSize(app.state.settings.textSize);
   app.onSettingsChanged.forEach((fn) => fn());
   archiveSweep(app.state, new Date());
+  app.clearFilters({ render: false });
   app.showView('tasks');
   app.select(null);
   app.alerts.onUnlock();
   app.alerts.permissionBanner();
+  startOfDaySummary(app);
   checkBackupReminder(app);
+  dailyDriveCheck(app);
   lastActivity = Date.now();
   app.save();
 }
@@ -339,6 +409,8 @@ window.addEventListener('pagehide', () => { if (app.unlocked) { app.detail.flush
 
 // Keep "Today/Tomorrow" and overdue marks fresh.
 setInterval(() => { if (app.unlocked) { app.renderLists(); app.detail.refresh(); } }, 60000);
+// The daily Google Drive backup (runs once a day, only if turned on).
+setInterval(() => dailyDriveCheck(app), 60 * 60 * 1000);
 
 // ---------- updates ----------
 let updateWaiting = false;
@@ -372,13 +444,13 @@ function setupUpdates() {
 function wire() {
   app.detail = initDetail(app);
   app.alerts = initAlerts(app);
-  $('#btn-new').addEventListener('click', () => {
-    const t = newTask(new Date(), app.state.settings);
-    app.state.tasks.push(t);
-    app.showView('tasks');
-    app.select(t.id, { focusTitle: true });
-    app.changed();
-  });
+  $('#btn-new').addEventListener('click', () => app.newTask());
+  $('#btn-paste').addEventListener('click', () => app.newFromPaste());
+  $('#task-search').addEventListener('input', (e) => { app.listFilter.query = e.target.value; app.renderLists(); });
+  $('#tag-filter').addEventListener('change', (e) => { app.listFilter.tag = e.target.value; app.renderLists(); });
+  $('#btn-activity').addEventListener('click', () => activityDialog(app));
+  $('#btn-help').addEventListener('click', () => shortcutsDialog());
+  initShortcuts(app);
   $('#tab-tasks').addEventListener('click', () => app.showView('tasks'));
   $('#tab-history').addEventListener('click', () => app.showView('history'));
   $('#history-search').addEventListener('input', () => renderHistory(app));
@@ -412,6 +484,7 @@ function wire() {
 
 async function start() {
   app.applyTextSize(localStorage.getItem('dm.textSize') || 1);
+  applyTheme(localStorage.getItem('dm.theme') || 'light');
   wire();
   setupUpdates();
   if (!window.crypto?.subtle || !window.indexedDB) {

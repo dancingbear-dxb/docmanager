@@ -12,6 +12,8 @@ Runs as an installed Chrome app on a locked-down Windows work PC: no installer, 
 - **Open:** the GitHub Pages address for this repo (for example `https://dancingbear-dxb.github.io/docmanager/`) in Chrome, then click the **Install** icon at the right of the address bar (or Chrome menu > Cast, save and share > Install DocManager).
 - **Tests:** open `tests/index.html` from the same address (`.../docmanager/tests/`). They use made-up data and never touch the app's saved data. `node tests/run-node.mjs` runs the same tests without a browser (editor tests are skipped there).
 - **Publishing a change:** edit, bump `VERSION` in both `sw.js` and `js/version.js` (a test checks they match), push. The installed app picks it up the next time it opens or locks.
+- **Google Drive backup (optional):** see [docs/google-drive-setup.md](docs/google-drive-setup.md) to make your own Google client ID and turn it on.
+- **Keyboard shortcuts:** press `?` in the app, or the ⌨ button.
 - It must be served over https (or localhost). Opening `index.html` straight from a folder doesn't work, because Chrome blocks the app's modules on `file://` pages.
 
 ---
@@ -20,7 +22,7 @@ Runs as an installed Chrome app on a locked-down Windows work PC: no installer, 
 
 - **No install, no admin.** Must run on a work PC without administrator rights.
 - **Runs in Chrome as an installed app** (Chrome's "Install app"), alongside the user's WhatsApp and Claude apps. Edge is reserved for the clinic's medical software.
-- **Data stays on the work PC.** Nothing is sent to any server. The app never contacts the user's home server.
+- **Data stays on the work PC.** Nothing readable leaves it. The one optional exception is a daily **encrypted** backup to the user's own Google Drive, off until the user sets it up. The app never contacts the user's home server.
 - **Password protected and encrypted.**
 - **Easy to change.** Updates are published to GitHub Pages and the app updates itself on next open. No reinstall, no setup.
 - **Readable.** The user's eyesight isn't brilliant: large key details, adjustable text size, high-contrast mode.
@@ -49,6 +51,7 @@ Note: GitHub Pages on a private repo needs a paid GitHub plan. On a free plan th
 - A random data key is wrapped by the password key and by the recovery key, so either can unlock; changing the password re-wraps the key without re-encrypting everything.
 - Forgetting both the password and the recovery code means the data cannot be recovered. This is stated clearly in setup.
 - **Encrypted backup export** to a user-chosen folder, plus a **weekly backup reminder** (browser data can be wiped if IT resets the Chrome profile).
+- **Google Drive backup (optional):** once a day while the app is open, the same encrypted backup file goes to a "DocManager Backups" folder in the user's own Drive; the newest 14 are kept. Uses Google Identity Services in the browser with the `drive.file` scope (the app sees only files it created). The access token is held in memory only. The app refuses to upload anything that isn't an encrypted record. Restore works from Settings or from the welcome screen after Chrome's data was cleared.
 
 ## 4. Layout
 
@@ -119,7 +122,8 @@ Note: GitHub Pages on a private repo needs a paid GitHub plan. On a free plan th
 - One click fills a template ("Your results are normal", "Please book a review", etc.) with the patient's name and email.
 - Opens in the default mail app (mailto) or copies to clipboard.
 - Logs "Email sent" automatically.
-- Templates editable in settings.
+- Templates editable in settings, with the user's signature filled in.
+- **Email results to patient:** one button opens a ready-made email to the clinic's medical records address (set once in Settings), asking them to email the patient their results, with the patient's full name and URN. The user presses Send in their mail app (mailto can't send by itself). A timestamped "Results request sent to medical records" line is added to the notes. Warns first if the task has no name or URN. Wording editable in Settings.
 
 ## 8. Alerts and start of day
 
@@ -130,24 +134,24 @@ Note: GitHub Pages on a private repo needs a paid GitHub plan. On a free plan th
 
 - App-wide text size setting.
 - High-contrast and dark modes.
-- Keyboard shortcuts: Ctrl+N new task, Ctrl+D done, Ctrl+F search, plus colour shortcuts.
+- Keyboard shortcuts (Alt+letter, because Chrome keeps Ctrl+N and Ctrl+D for itself): Alt+N new task, Alt+V new from paste, Alt+D done, Alt+A no answer, Alt+S email sent, Alt+R email received, Alt+B call back, Alt+T email template, Alt+P reformat results, Alt+M email results to patient, Alt+1/2/3 snooze, Alt+↑/↓ move through the list, Ctrl+F search, Ctrl+Z undo, Alt+L lock, ? for the list, plus Ctrl+1..8 colour shortcuts in the notes.
 
 ## 10. Build plan
 
 **Stage 1 (core):** task list, right panel with large header and phone formatting, rich text notes, action buttons (copy x2, no answer, email sent/received, call back, done), priorities and colours, due dates with default, alerts, encryption with password and recovery code, auto-lock, encrypted export and backup reminder, History with archive, auto-update.
 
-**Review after 1 week of use.**
+**Stage 2 (extras):** name/URN paste parser and results reformatter, email templates, no-answer counter suggestions, snooze, filters/search/duplicate warning, tags, recalls, start-of-day summary, high-contrast/dark mode, keyboard shortcuts, undo and change log, plus Google Drive backup and "Email results to patient".
 
-**Stage 2 (extras):** name/URN paste parser and results reformatter (once samples arrive), email templates, no-answer counter suggestions, snooze, filters/search/duplicate warning, tags, recalls, start-of-day summary, high-contrast/dark mode, keyboard shortcuts, undo and change log.
+**Status:** Stage 1 built in version 1.0. Stage 2 built in version 1.1 at the user's request, without waiting for the one-week review. The paste reader and results reformatter use general rules for now (common "Name:" / "URN:" / "MRN:" labels and common lab line layouts); they get tuned once the de-identified samples arrive.
 
 ## 11. Waiting on the user
 
 1. De-identified sample of the text block used to create a patient task (for name/URN parsing).
 2. For each result type: raw de-identified paste + the finished format they want.
-3. Decision on repo visibility for GitHub Pages (public on free plan, or private with GitHub Pro).
+3. Optional: a Google client ID for Drive backup ([setup steps](docs/google-drive-setup.md)).
 
 ## 12. Out of scope
 
-- Any server or cloud storage of task or patient data.
+- Any server or cloud storage of task or patient data, apart from the optional encrypted Drive backup.
 - AI at runtime.
 - Connection to the medical software or the user's home server.

@@ -1,4 +1,4 @@
-// Email templates. Placeholders: {firstName} {name} {urn} {signature}.
+// Email templates. Placeholders: {firstName} {name} {fullName} {urn} {signature}.
 // The default wording is a starting point; every template can be edited in Settings > Email templates.
 
 export function defaultTemplates() {
@@ -30,6 +30,14 @@ export function defaultTemplates() {
   ];
 }
 
+/** The "Email results to patient" request that goes to medical records. Editable in Settings. */
+export function defaultRecordsTemplate() {
+  return {
+    subject: 'Please email test results: {fullName}, URN {urn}',
+    body: 'Dear Medical Records team,\n\nPlease email this patient their recent test results.\n\nPatient name: {fullName}\nURN: {urn}\n\nThank you.\n\nKind regards,\n{signature}',
+  };
+}
+
 const titleCase = (s) => s.toLowerCase().replace(/(^|[\s'-])([a-z])/g, (m, p, c) => p + c.toUpperCase());
 
 /** "SMITH, Jane Ann" -> "Jane"; "jane smith" -> "Jane"; "" -> "" */
@@ -53,6 +61,7 @@ export function fillTemplate(tpl, task, settings = {}) {
   const values = {
     firstName: firstNameOf(task.patient?.name) || 'patient',
     name: displayName(task.patient?.name),
+    fullName: (task.patient?.name || '').trim(),
     urn: (task.patient?.urn || '').trim(),
     signature: (settings.emailSignature || '').trim(),
   };
@@ -62,6 +71,12 @@ export function fillTemplate(tpl, task, settings = {}) {
     subject: fill(tpl.subject),
     body: fill(tpl.body).replace(/\s+$/, ''),
   };
+}
+
+/** The medical records request for a task: { to, subject, body }. */
+export function fillRecordsRequest(task, settings = {}) {
+  const out = fillTemplate(settings.recordsTemplate || defaultRecordsTemplate(), task, settings);
+  return { ...out, to: (settings.recordsEmail || '').trim() };
 }
 
 export function mailtoUrl({ to, subject, body }) {

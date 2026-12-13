@@ -36,9 +36,13 @@ docmanager/
 │   ├── history.js          Completed tasks, archive, undo
 │   ├── backup.js           Encrypted export/import, weekly reminder
 │   ├── settings.js         Settings panel
-│   ├── parse-patient.js    Stage 2: name/URN extraction (rules from sample)
-│   ├── reformat.js         Stage 2: results reformatter (rules from samples)
-│   └── templates.js        Stage 2: email templates
+│   ├── parse-patient.js    Stage 2: name/URN extraction (general rules, tuned from samples)
+│   ├── reformat.js         Stage 2: results reformatter (general rules, tuned from samples)
+│   ├── templates.js        Stage 2: email templates and the medical records request
+│   ├── drive.js            Stage 2: Google Drive backup (encrypted file only)
+│   ├── drive-ui.js         Stage 2: Drive settings, daily check, restore
+│   ├── tools.js            Stage 2: dialogs for templates, reformat, paste, activity log, summary
+│   └── shortcuts.js        Stage 2: keyboard shortcuts
 ├── tests/
 │   ├── index.html          Opens in Chrome and runs all tests in the page
 │   └── *.test.js           Unit tests for dates, phone, crypto, model, parsers

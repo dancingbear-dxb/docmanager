@@ -1,4 +1,4 @@
-/* Colours. Light theme for Stage 1; dark and high-contrast come in Stage 2. */
+/* Colours. Light (default), dark and high contrast. Chosen in Settings > Display. */
 :root {
   --bg: #f4f6f9;
   --panel: #ffffff;
@@ -25,3 +25,75 @@
   --alert-bg: #fde8e8;
   --selected: #e3ecf8;
 }
+
+:root { --tag-bg: #e8eef7; --tag-text: #1d4f91; --medium-text: #8a5a00; color-scheme: light; }
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f141b;
+  --panel: #171e27;
+  --panel-2: #1d2631;
+  --text: #e6ebf2;
+  --text-muted: #9aa7b8;
+  --border: #2f3b4a;
+  --accent: #7eb0ff;
+  --accent-text: #0b1220;
+  --focus: #9cc2ff;
+
+  --high: #ff6b6b;
+  --high-soft: #3a1d20;
+  --medium: #f2b33d;
+  --medium-soft: #3a2e12;
+  --medium-text: #f2c66d;
+  --low: #5fc46a;
+  --low-soft: #17311c;
+  --overdue: #ff5c5c;
+
+  --danger: #ff7b6e;
+  --done: #2f9a54;
+  --info-bg: #1b2b44;
+  --warn-bg: #3a2e12;
+  --alert-bg: #3a1d20;
+  --selected: #213450;
+  --tag-bg: #213450;
+  --tag-text: #b9d3ff;
+}
+
+/* High contrast: black and white with strong, thick borders and bright status colours. */
+[data-theme="contrast"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --panel: #000000;
+  --panel-2: #0a0a0a;
+  --text: #ffffff;
+  --text-muted: #ffffff;
+  --border: #ffffff;
+  --accent: #ffff00;
+  --accent-text: #000000;
+  --focus: #00ffff;
+
+  --high: #ff4040;
+  --high-soft: #000000;
+  --medium: #ffbf00;
+  --medium-soft: #000000;
+  --medium-text: #ffbf00;
+  --low: #3dff6e;
+  --low-soft: #000000;
+  --overdue: #ff4040;
+
+  --danger: #ff6060;
+  --done: #007a2a;
+  --info-bg: #000000;
+  --warn-bg: #000000;
+  --alert-bg: #000000;
+  --selected: #1a1a00;
+  --tag-bg: #000000;
+  --tag-text: #ffff00;
+}
+[data-theme="contrast"] .btn, [data-theme="contrast"] .input, [data-theme="contrast"] .row,
+[data-theme="contrast"] .d-header, [data-theme="contrast"] .banner, [data-theme="contrast"] .chip,
+[data-theme="contrast"] .tag { border-width: 2px; border-style: solid; }
+[data-theme="contrast"] .banner { border-color: var(--border); }
+[data-theme="contrast"] .row.selected { outline: 3px solid var(--accent); }
+[data-theme="contrast"] .toast { background: #ffff00; color: #000; border: 2px solid #000; }
+[data-theme="dark"] .toast { background: #e6ebf2; color: #0f141b; }

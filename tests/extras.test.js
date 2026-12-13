@@ -174,3 +174,18 @@ test('templates: fill and mailto', () => {
   const url = mailtoUrl({ to: 'jane@example.com', subject: 'A & B', body: 'Line 1\nLine 2' });
   equal(url, 'mailto:jane@example.com?subject=A%20%26%20B&body=Line%201%0D%0ALine%202');
 });
+
+test('records request: filled from the task and the settings', async () => {
+  const { fillRecordsRequest } = await import('../js/templates.js');
+  const { recordRecordsRequest } = await import('../js/model.js');
+  const t = task({ patient: { name: 'TESTER, Jane Ann', urn: 'TST123456', email: 'jane@example.com' } });
+  const s = { ...defaultSettings(), recordsEmail: 'records@example.com', emailSignature: 'Dr Test' };
+  const m = fillRecordsRequest(t, s);
+  equal(m.to, 'records@example.com');
+  equal(m.subject, 'Please email test results: TESTER, Jane Ann, URN TST123456');
+  assert(m.body.includes('Patient name: TESTER, Jane Ann\nURN: TST123456'));
+  assert(m.body.endsWith('Kind regards,\nDr Test'));
+  recordRecordsRequest(t, at(10, 9, 30));
+  assert(t.notesHtml.includes('Results request sent to medical records.'));
+  equal(t.log.at(-1).action, 'results request sent to medical records');
+});

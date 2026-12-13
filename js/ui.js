@@ -22,9 +22,18 @@ export function el(tag, props = {}, ...children) {
 export const $ = (sel, root = document) => root.querySelector(sel);
 
 let toastTimer = null;
-export function toast(message, ms = 2200) {
+/** Brief message at the bottom. With `action` ({ label, onClick }) it shows a button (used for Undo) and stays longer. */
+export function toast(message, ms = 2200, action = null) {
   const t = $('#toast');
-  t.textContent = message;
+  t.replaceChildren(el('span', { text: message }));
+  if (action) {
+    t.append(el('button', {
+      type: 'button', class: 'btn small toast-btn', text: action.label,
+      onclick: () => { t.classList.remove('show'); action.onClick(); },
+    }));
+    ms = Math.max(ms, 7000);
+  }
+  t.classList.toggle('has-action', !!action);
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), ms);

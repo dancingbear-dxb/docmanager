@@ -1,13 +1,41 @@
-// Settings: text size, auto-lock, archive days, default due time, notifications, password, backup.
+// Settings: text size, theme, auto-lock, archive days, default due time, notifications, email signature and
+// templates, Google Drive backup, password, backup.
 
-import { el, openDialog, toast } from './ui.js';
+import { el, openDialog, toast, confirmDialog } from './ui.js';
+import { defaultTemplates, newTemplateId, defaultRecordsTemplate } from './templates.js';
+import { driveSettingsSection } from './drive-ui.js';
+import { shortcutsDialog } from './tools.js';
 import { unlockWithPassword, changePassword, passwordHint } from './crypto.js';
 import { exportBackup, pickBackupFile, restoreBackup } from './backup.js';
 import { formatStamp } from './dates.js';
 import { VERSION } from './version.js';
 
+export const THEMES = { light: 'Light', dark: 'Dark', contrast: 'High contrast' };
+
+/** Apply a theme. Kept outside the encrypted data too, so the lock screen matches (display preference only). */
+export function applyTheme(theme) {
+  const t = THEMES[theme] ? theme : 'light';
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('dm.theme', t); } catch { /* ignore */ }
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = t === 'light' ? '#1d4f91' : '#000000';
+}
+
 export async function openSettings(app) {
   const s = app.state.settings;
+  const themeBefore = s.theme || 'light';
+  const theme = el('select', { class: 'input', 'aria-label': 'Theme' },
+    Object.entries(THEMES).map(([k, v]) => el('option', { value: k, text: v, selected: k === themeBefore })));
+  theme.addEventListener('change', () => applyTheme(theme.value));
+  const signature = el('textarea', { class: 'input textarea', rows: '3', placeholder: 'e.g. Dr A. Example\nFamily Medicine\nExample Clinic' });
+  signature.value = s.emailSignature || '';
+  const tplEditor = templatesEditor(app.state.templates || []);
+  const recordsEmail = el('input', { class: 'input', type: 'email', autocomplete: 'off', value: s.recordsEmail || '', placeholder: 'records@example.com' });
+  const rt = s.recordsTemplate || defaultRecordsTemplate();
+  const recordsSubject = el('input', { class: 'input', value: rt.subject, 'aria-label': 'Results request subject' });
+  const recordsBody = el('textarea', { class: 'input textarea', rows: '7', 'aria-label': 'Results request message' });
+  recordsBody.value = rt.body;
+  const drive = driveSettingsSection(app);
   const size = el('input', { type: 'range', min: '0.9', max: '1.8', step: '0.05', value: String(s.textSize) });
   const sizeOut = el('span', { class: 'muted', text: `${Math.round(s.textSize * 100)}%` });
   size.addEventListener('input', () => {
@@ -37,6 +65,7 @@ export async function openSettings(app) {
   const body = el('div', { class: 'dlg-body' },
     el('h3', { text: 'Display' }),
     el('label', {}, el('span', {}, 'Text size ', sizeOut), size),
+    el('label', {}, 'Theme', theme),
     el('h3', { text: 'Tasks' }),
     el('div', { class: 'settings-grid' },
       el('label', {}, 'Default due: working days ahead', dueDays),
@@ -46,7 +75,22 @@ export async function openSettings(app) {
     ),
     el('h3', { text: 'Windows notifications' }),
     el('div', { class: 'row-inline' }, notifyState, notifyBtn, testBtn),
-    el('h3', { text: 'Backup' }),
+    el('h3', { text: 'Email' }),
+    el('label', {}, 'Your signature (fills {signature} in the templates)', signature),
+    el('details', { class: 'tpl-details' }, el('summary', { text: 'Email templates (to patients)' }), tplEditor.node),
+    el('label', {}, 'Medical records email (for "Email results to patient")', recordsEmail),
+    el('details', { class: 'tpl-details' }, el('summary', { text: 'Wording of the request to medical records' }),
+      el('div', { class: 'dlg-body' },
+        el('p', { class: 'hint', text: 'Placeholders: {fullName}, {urn} and {signature} are filled in from the task.' }),
+        el('label', {}, 'Subject', recordsSubject),
+        el('label', {}, 'Message', recordsBody),
+        el('div', { class: 'row-inline' }, el('button', {
+          type: 'button', class: 'btn small', text: 'Reset to the starting wording',
+          onclick: () => { const d = defaultRecordsTemplate(); recordsSubject.value = d.subject; recordsBody.value = d.body; },
+        })))),
+    el('h3', { text: 'Google Drive backup' }),
+    drive.node,
+    el('h3', { text: 'Backup file' }),
     el('div', { class: 'row-inline' },
       backupInfo,
       el('button', { type: 'button', class: 'btn small', text: 'Back up now', onclick: () => exportBackup(app).catch((e) => toast(`Backup failed: ${e.message}`)) }),
@@ -56,7 +100,9 @@ export async function openSettings(app) {
     el('div', { class: 'row-inline' },
       el('button', { type: 'button', class: 'btn small', text: 'Change password…', onclick: () => changePasswordFlow(app) }),
     ),
-    el('p', { class: 'muted', text: `DocManager version ${VERSION}. Your data is stored encrypted in Chrome on this PC only.` }),
+    el('h3', { text: 'Keyboard' }),
+    el('div', { class: 'row-inline' }, el('button', { type: 'button', class: 'btn small', text: 'Show keyboard shortcuts', onclick: () => shortcutsDialog() })),
+    el('p', { class: 'muted', text: `DocManager version ${VERSION}. Your data is stored encrypted in Chrome on this PC${s.drive.enabled ? ', with encrypted copies in your Google Drive' : ' only'}.` }),
   );
 
   const before = s.textSize;
@@ -65,11 +111,19 @@ export async function openSettings(app) {
     wide: true,
     body,
     buttons: [{ label: 'Cancel', value: false }, { label: 'Save settings', value: true, kind: 'primary' }],
+    validate: () => drive.apply(),
   });
   if (v !== true) {
     app.applyTextSize(before);
+    applyTheme(themeBefore);
     return;
   }
+  s.theme = theme.value;
+  applyTheme(s.theme);
+  s.emailSignature = signature.value.replace(/\s+$/, '');
+  app.state.templates = tplEditor.value();
+  s.recordsEmail = recordsEmail.value.trim();
+  s.recordsTemplate = { subject: recordsSubject.value, body: recordsBody.value };
   const clamp = (x, lo, hi, dflt) => (Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : dflt);
   s.textSize = clamp(Number(size.value), 0.9, 1.8, 1);
   s.autoLockMinutes = clamp(Math.round(Number(lockMin.value)), 1, 120, 5);
@@ -127,4 +181,42 @@ async function changePasswordFlow(app) {
     },
   });
   if (v === true) toast('Password changed');
+}
+
+/** Editable list of email templates. Returns { node, value() }. */
+function templatesEditor(initial) {
+  let list = initial.map((t) => ({ ...t }));
+  const host = el('div', { class: 'tpl-list' });
+  const render = () => {
+    host.replaceChildren();
+    list.forEach((t, i) => {
+      const name = el('input', { class: 'input', value: t.name, 'aria-label': 'Template name' });
+      const subject = el('input', { class: 'input', value: t.subject, 'aria-label': 'Subject' });
+      const body = el('textarea', { class: 'input textarea', rows: '6', 'aria-label': 'Message' });
+      body.value = t.body;
+      name.addEventListener('input', () => { t.name = name.value; });
+      subject.addEventListener('input', () => { t.subject = subject.value; });
+      body.addEventListener('input', () => { t.body = body.value; });
+      host.append(el('div', { class: 'tpl-item' },
+        el('label', {}, 'Name', name),
+        el('label', {}, 'Subject', subject),
+        el('label', {}, 'Message', body),
+        el('div', { class: 'row-inline' }, el('button', {
+          type: 'button', class: 'btn small danger', text: 'Delete template',
+          onclick: () => { list.splice(i, 1); render(); },
+        }))));
+    });
+  };
+  render();
+  const node = el('div', { class: 'dlg-body' },
+    el('p', { class: 'hint', text: 'Placeholders: {firstName}, {name}, {urn} and {signature} are filled in from the task.' }),
+    host,
+    el('div', { class: 'row-inline' },
+      el('button', { type: 'button', class: 'btn small', text: 'Add template', onclick: () => { list.push({ id: newTemplateId(), name: 'New template', subject: '', body: 'Dear {firstName},\n\n\n\nKind regards,\n{signature}' }); render(); } }),
+      el('button', {
+        type: 'button', class: 'btn small', text: 'Reset to the starting wording',
+        onclick: async () => { if (await confirmDialog('Reset templates?', 'This puts back the four starting templates and removes your changes to them.', { okLabel: 'Reset' })) { list = defaultTemplates(); render(); } },
+      })),
+  );
+  return { node, value: () => list.filter((t) => t.name.trim() || t.body.trim()).map((t) => ({ ...t, name: t.name.trim() || 'Untitled' })) };
 }

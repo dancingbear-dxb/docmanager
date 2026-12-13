@@ -1,7 +1,7 @@
 // The data model: one state object, encrypted and saved as a whole.
 
 import { defaultDue, formatStamp, formatTime, formatDay, sameDay, addWorkingDays, atTime, isWorkingDay } from './dates.js';
-import { defaultTemplates } from './templates.js';
+import { defaultTemplates, defaultRecordsTemplate } from './templates.js';
 
 export const SCHEMA_VERSION = 1;
 export const PRIORITIES = ['high', 'medium', 'low'];
@@ -23,6 +23,8 @@ export function defaultSettings() {
     emailSignature: '',
     lastSummaryDate: null,
     noAnswerSuggestAt: 3,
+    recordsEmail: '',
+    recordsTemplate: defaultRecordsTemplate(),
     drive: {
       enabled: false,
       clientId: '',
@@ -150,8 +152,9 @@ export function actionLine(kind, now = new Date(), extra = {}) {
   const stamp = `[${formatStamp(now)}]`;
   switch (kind) {
     case 'noAnswer': return `${stamp} Called, no answer.`;
-    case 'emailSent': return `${stamp} Email sent.`;
+    case 'emailSent': return `${stamp} Email sent${extra.template ? ` (${extra.template})` : ''}.`;
     case 'emailReceived': return `${stamp} Email received from patient.`;
+    case 'recordsRequest': return `${stamp} Results request sent to medical records.`;
     case 'callBack': return `${stamp} Call back arranged for ${whenText(extra.at, now)}.`;
     default: throw new Error(`Unknown action ${kind}`);
   }
@@ -163,9 +166,14 @@ export function recordNoAnswer(task, now = new Date()) {
   appendLog(task, 'no answer', `count ${task.noAnswerCount}`, now);
 }
 
-export function recordEmailSent(task, now = new Date()) {
-  addNoteLine(task, actionLine('emailSent', now));
-  appendLog(task, 'email sent', '', now);
+export function recordEmailSent(task, now = new Date(), template = '') {
+  addNoteLine(task, actionLine('emailSent', now, { template }));
+  appendLog(task, 'email sent', template, now);
+}
+
+export function recordRecordsRequest(task, now = new Date()) {
+  addNoteLine(task, actionLine('recordsRequest', now));
+  appendLog(task, 'results request sent to medical records', '', now);
 }
 
 export function recordEmailReceived(task, now = new Date()) {

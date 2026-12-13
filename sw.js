@@ -2,7 +2,7 @@
 // To publish an update: change the code, bump VERSION here and in js/version.js, push.
 // Chrome checks this file when the app opens; a changed file installs the new version.
 
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 const CACHE = `docmanager-${VERSION}`;
 const FILES = [
   './',
@@ -26,6 +26,13 @@ const FILES = [
   './js/backup.js',
   './js/settings.js',
   './js/ui.js',
+  './js/templates.js',
+  './js/parse-patient.js',
+  './js/reformat.js',
+  './js/drive.js',
+  './js/drive-ui.js',
+  './js/tools.js',
+  './js/shortcuts.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
