@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>DocManager tests</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem; color: #1f2933; }
+    li.passed { color: #1e7a3c; } li.failed { color: #b42318; font-weight: 600; } li.skipped { color: #6b7280; }
+    #summary { font-size: 1.25rem; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1>DocManager tests</h1>
+  <p>These use made-up data only and never touch the app's saved data.</p>
+  <p id="summary">Running…</p>
+  <ul id="results"></ul>
+  <script type="module">
+    import { runAll } from './all.js';
+    const list = document.getElementById('results');
+    const results = await runAll((r) => {
+      const li = document.createElement('li');
+      li.className = r.status;
+      li.textContent = `${r.status === 'passed' ? '✓' : r.status === 'failed' ? '✗' : '–'} ${r.name}${r.error ? ' — ' + r.error : ''}`;
+      list.append(li);
+    });
+    const failed = results.filter((r) => r.status === 'failed').length;
+    document.getElementById('summary').textContent =
+      failed ? `${failed} of ${results.length} failed` : `All ${results.length} tests passed`;
+    document.title = failed ? 'FAILED - DocManager tests' : 'PASSED - DocManager tests';
+  </script>
+</body>
+</html>

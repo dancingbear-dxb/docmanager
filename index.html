@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>DocManager</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1d4f91">
+  <meta name="description" content="Personal task and results follow-up tracker. Data stays encrypted on this PC.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/themes.css">
+  <link rel="stylesheet" href="css/editor.css">
+</head>
+<body>
+  <!-- Lock screen: first-run setup, unlock, recovery -->
+  <main id="lock" class="screen lock-screen">
+    <div class="lock-card">
+      <div class="brand"><img src="icons/icon.svg" alt="" width="48" height="48"><h1>DocManager</h1></div>
+      <div id="lock-banners"></div>
+      <div id="lock-content" aria-live="polite"><p>Loading…</p></div>
+    </div>
+  </main>
+
+  <!-- Main app -->
+  <div id="main" class="screen" hidden>
+    <header class="topbar">
+      <div class="brand small"><img src="icons/icon.svg" alt="" width="28" height="28"><span>DocManager</span></div>
+      <nav class="tabs" role="tablist" aria-label="Views">
+        <button type="button" role="tab" id="tab-tasks" class="tab active" aria-selected="true">Tasks <span class="count" id="count-open"></span></button>
+        <button type="button" role="tab" id="tab-history" class="tab" aria-selected="false">History</button>
+      </nav>
+      <div class="spacer"></div>
+      <button type="button" class="btn ghost" id="btn-settings">Settings</button>
+      <button type="button" class="btn ghost" id="btn-lock" title="Lock now">🔒 Lock</button>
+    </header>
+    <div id="banners" aria-live="polite"></div>
+    <div class="panels">
+      <aside id="left" class="left">
+        <div id="view-tasks" class="left-view">
+          <div class="left-head">
+            <button type="button" class="btn primary block" id="btn-new">＋ New task</button>
+          </div>
+          <div id="task-list" class="task-list" role="listbox" aria-label="Open tasks"></div>
+        </div>
+        <div id="view-history" class="left-view" hidden>
+          <div class="left-head">
+            <input type="search" id="history-search" class="input" placeholder="Search name, URN or notes" aria-label="Search history">
+          </div>
+          <div id="history-list" class="task-list" role="listbox" aria-label="Completed tasks"></div>
+        </div>
+      </aside>
+      <div id="resizer" class="resizer" role="separator" aria-orientation="vertical" aria-label="Resize task list" tabindex="0"></div>
+      <section id="right" class="right">
+        <div id="empty" class="empty">
+          <p>Select a task, or press <b>New task</b>.</p>
+        </div>
+        <div id="detail" class="detail" hidden>
+          <div class="d-header">
+            <div class="d-name" id="d-name"></div>
+            <div class="d-sub" id="d-sub"></div>
+            <div class="d-contact">
+              <span class="d-urn" id="d-urn"></span>
+              <button type="button" class="copyable" id="d-phone" title="Click to copy"></button>
+              <button type="button" class="copyable" id="d-email" title="Click to copy"></button>
+            </div>
+            <div class="d-badges" id="d-badges"></div>
+          </div>
+
+          <details class="d-fields" id="d-fields">
+            <summary>Details</summary>
+            <div class="field-grid">
+              <label>Title <input class="input" id="f-title" autocomplete="off" placeholder="e.g. Repeat bloods, or Grab milk"></label>
+              <label>Patient name <input class="input" id="f-name" autocomplete="off"></label>
+              <label>URN <input class="input" id="f-urn" autocomplete="off"></label>
+              <label>Phone <input class="input" id="f-phone" autocomplete="off" inputmode="tel"></label>
+              <label>Email <input class="input" id="f-email" autocomplete="off" inputmode="email"></label>
+              <fieldset class="priority-picker">
+                <legend>Priority</legend>
+                <label class="prio-opt high"><input type="radio" name="prio" value="high"> High</label>
+                <label class="prio-opt medium"><input type="radio" name="prio" value="medium"> Medium</label>
+                <label class="prio-opt low"><input type="radio" name="prio" value="low"> Low</label>
+              </fieldset>
+              <div class="due-field">
+                <label>Due <input class="input" type="datetime-local" id="f-due"></label>
+                <div class="quick">
+                  <button type="button" class="btn small" id="due-today">Today 5 PM</button>
+                  <button type="button" class="btn small" id="due-tomorrow">Tomorrow 5 PM</button>
+                  <button type="button" class="btn small" id="due-default">+2 working days</button>
+                </div>
+              </div>
+            </div>
+            <div class="field-foot">
+              <button type="button" class="btn small danger" id="btn-delete">Delete task</button>
+            </div>
+          </details>
+
+          <div class="editor-wrap">
+            <div class="toolbar" id="toolbar" role="toolbar" aria-label="Notes formatting"></div>
+            <div class="notes" id="notes" aria-label="Notes" role="textbox" aria-multiline="true"></div>
+          </div>
+
+          <div class="actions" id="actions">
+            <div class="act-group">
+              <button type="button" class="btn" id="act-copy-plain">Copy plain</button>
+              <button type="button" class="btn" id="act-copy-formatted">Copy formatted</button>
+            </div>
+            <div class="act-group">
+              <button type="button" class="btn" id="act-no-answer">No answer</button>
+              <button type="button" class="btn" id="act-email-sent">Email sent</button>
+              <button type="button" class="btn" id="act-email-received">Email received</button>
+              <button type="button" class="btn" id="act-call-back">Call back</button>
+            </div>
+            <div class="act-group end">
+              <button type="button" class="btn done" id="act-done">✓ Done</button>
+              <button type="button" class="btn" id="act-reopen" hidden>Reopen</button>
+            </div>
+          </div>
+
+          <details class="d-log" id="d-log">
+            <summary>Activity log</summary>
+            <ol id="log-list"></ol>
+          </details>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <noscript>DocManager needs JavaScript turned on.</noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

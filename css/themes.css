@@ -1,0 +1,27 @@
+/* Colours. Light theme for Stage 1; dark and high-contrast come in Stage 2. */
+:root {
+  --bg: #f4f6f9;
+  --panel: #ffffff;
+  --panel-2: #f8fafc;
+  --text: #1a2330;
+  --text-muted: #5b6676;
+  --border: #d5dbe3;
+  --accent: #1d4f91;
+  --accent-text: #ffffff;
+  --focus: #2563eb;
+
+  --high: #d32f2f;
+  --high-soft: #fde8e8;
+  --medium: #e09a00;
+  --medium-soft: #fff4d6;
+  --low: #2e7d32;
+  --low-soft: #e5f4e6;
+  --overdue: #c62828;
+
+  --danger: #b42318;
+  --done: #1e7a3c;
+  --info-bg: #e8f0fb;
+  --warn-bg: #fff4d6;
+  --alert-bg: #fde8e8;
+  --selected: #e3ecf8;
+}
