@@ -11,12 +11,29 @@ import { VERSION } from './version.js';
 
 const FORMAT = 'docmanager-backup';
 
+/**
+ * Wrap the encrypted vault record as a backup file. Refuses anything that is not an encrypted record,
+ * so a backup can never carry readable data.
+ */
+export function buildBackupFile(record, now = new Date()) {
+  if (!record || !record.header || typeof record.ciphertext !== 'string' || !record.iv || 'tasks' in record || 'state' in record) {
+    throw new Error('Only an encrypted record can be backed up');
+  }
+  return { format: FORMAT, formatVersion: 1, appVersion: VERSION, exportedAt: now.toISOString(), record };
+}
+
+/** Parse backup file text. Returns the backup object or throws. */
+export function parseBackupText(text) {
+  const parsed = JSON.parse(text);
+  if (parsed?.format !== FORMAT || !parsed.record?.header || !parsed.record?.ciphertext) throw new Error('Not a DocManager backup');
+  return parsed;
+}
+
 export async function exportBackup(app) {
   await app.save();
   const record = await loadVault();
   if (!record) return;
-  const file = { format: FORMAT, formatVersion: 1, appVersion: VERSION, exportedAt: new Date().toISOString(), record };
-  const json = JSON.stringify(file);
+  const json = JSON.stringify(buildBackupFile(record));
   const name = `docmanager-backup-${fileDate()}.dmbak`;
   try {
     if (window.showSaveFilePicker) {
@@ -54,9 +71,7 @@ export function pickBackupFile() {
       input.remove();
       if (!file) return resolve(null);
       try {
-        const parsed = JSON.parse(await file.text());
-        if (parsed?.format !== FORMAT || !parsed.record?.header || !parsed.record?.ciphertext) throw new Error('bad');
-        resolve(parsed);
+        resolve(parseBackupText(await file.text()));
       } catch {
         await openDialog({ title: 'Not a DocManager backup', body: 'That file is not a DocManager backup (.dmbak) or it is damaged.' });
         resolve(null);

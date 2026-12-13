@@ -1,6 +1,7 @@
 // The data model: one state object, encrypted and saved as a whole.
 
-import { defaultDue, formatStamp, formatTime, formatDay, sameDay } from './dates.js';
+import { defaultDue, formatStamp, formatTime, formatDay, sameDay, addWorkingDays, atTime, isWorkingDay } from './dates.js';
+import { defaultTemplates } from './templates.js';
 
 export const SCHEMA_VERSION = 1;
 export const PRIORITIES = ['high', 'medium', 'low'];
@@ -19,6 +20,17 @@ export function defaultSettings() {
     workingDays: [1, 2, 3, 4, 5],
     backupReminderDays: 7,
     lastBackupAt: null,
+    emailSignature: '',
+    lastSummaryDate: null,
+    noAnswerSuggestAt: 3,
+    drive: {
+      enabled: false,
+      clientId: '',
+      folderId: null,
+      keep: 14,
+      lastBackupAt: null,
+      lastError: null,
+    },
   };
 }
 
@@ -28,10 +40,12 @@ export function defaultState(now = new Date()) {
     createdAt: now.toISOString(),
     settings: defaultSettings(),
     tasks: [],
-    templates: [],
+    templates: defaultTemplates(),
     undo: [],
   };
 }
+
+export const DEFAULT_TAGS = ['Bloods', 'Imaging', 'Referral', 'Personal'];
 
 export function newId() {
   const b = globalThis.crypto.getRandomValues(new Uint8Array(8));
@@ -200,7 +214,7 @@ export function notesText(task) {
 export function matchesSearch(task, query) {
   const q = String(query || '').trim().toLowerCase();
   if (!q) return true;
-  const hay = [task.title, task.patient?.name, task.patient?.urn, task.patient?.phone, task.patient?.email, notesText(task)]
+  const hay = [task.title, task.patient?.name, task.patient?.urn, task.patient?.phone, task.patient?.email, notesText(task), ...(task.tags || [])]
     .join(' ').toLowerCase();
   return q.split(/\s+/).every((word) => hay.includes(word));
 }
@@ -216,9 +230,11 @@ export function migrate(input) {
     throw new Error(`This data was saved by a newer version of DocManager (schema ${from}). Please reload to update.`);
   }
   // Future migrations go here, e.g. if (from < 2) { ... }
-  state.settings = { ...defaultSettings(), ...(state.settings || {}) };
+  const defaults = defaultSettings();
+  state.settings = { ...defaults, ...(state.settings || {}) };
+  state.settings.drive = { ...defaults.drive, ...(state.settings.drive || {}) };
   state.tasks = Array.isArray(state.tasks) ? state.tasks : [];
-  state.templates = Array.isArray(state.templates) ? state.templates : [];
+  state.templates = Array.isArray(state.templates) && state.templates.length ? state.templates : defaultTemplates();
   state.undo = Array.isArray(state.undo) ? state.undo : [];
   for (const t of state.tasks) {
     t.patient = { name: '', urn: '', phone: '', email: '', ...(t.patient || {}) };
@@ -255,6 +271,180 @@ export function markAlerted(alert) {
 /** Should the weekly backup reminder show? */
 export function backupDue(state, now = new Date()) {
   const s = state.settings;
-  if (!s.lastBackupAt) return state.tasks.length > 0;
-  return now - new Date(s.lastBackupAt) >= (s.backupReminderDays || 7) * 86400000;
+  const times = [s.lastBackupAt, s.drive && s.drive.enabled ? s.drive.lastBackupAt : null].filter(Boolean).map((t) => new Date(t).getTime());
+  if (!times.length) return state.tasks.length > 0;
+  return now - Math.max(...times) >= (s.backupReminderDays || 7) * 86400000;
+}
+
+
+// ---------------------------------------------------------------- Stage 2 extras
+
+const normUrn = (u) => String(u || '').trim().toUpperCase().replace(/\s+/g, '');
+
+/** Other open tasks that share this URN (ignores case and spaces). */
+export function duplicateUrnTasks(tasks, urn, exceptId = null) {
+  const key = normUrn(urn);
+  if (!key) return [];
+  return tasks.filter((t) => isOpen(t) && t.id !== exceptId && normUrn(t.patient?.urn) === key);
+}
+
+/** A recall is hidden from the list until its showFrom date. */
+export function isHiddenRecall(task, now = new Date()) {
+  return !!task.showFrom && new Date(task.showFrom) > now;
+}
+
+export const FILTERS = {
+  all: 'All',
+  overdue: 'Overdue',
+  today: 'Due today',
+  high: 'High',
+  recalls: 'Recalls',
+};
+
+/**
+ * Open tasks for the list, sorted, after the filter, tag and search.
+ * Recalls stay hidden until their showFrom date, except under the "Recalls" filter, which shows only those.
+ */
+export function visibleOpenTasks(tasks, now = new Date(), { filter = 'all', tag = '', query = '' } = {}) {
+  return sortOpenTasks(tasks, now).filter((t) => {
+    const hidden = isHiddenRecall(t, now);
+    if (filter === 'recalls') { if (!hidden) return false; } else if (hidden) return false;
+    if (filter === 'overdue' && !isOverdue(t, now)) return false;
+    if (filter === 'today' && !(t.dueAt && sameDay(new Date(t.dueAt), now))) return false;
+    if (filter === 'high' && t.priority !== 'high') return false;
+    if (tag && !(t.tags || []).some((x) => x.toLowerCase() === tag.toLowerCase())) return false;
+    return matchesSearch(t, query);
+  });
+}
+
+export function allTags(tasks) {
+  const seen = new Map();
+  for (const tag of DEFAULT_TAGS) seen.set(tag.toLowerCase(), tag);
+  for (const t of tasks) for (const tag of t.tags || []) if (!seen.has(tag.toLowerCase())) seen.set(tag.toLowerCase(), tag);
+  return [...seen.values()];
+}
+
+export function addTag(task, tag, now = new Date()) {
+  const clean = String(tag || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+  if (!clean) return false;
+  task.tags = task.tags || [];
+  if (task.tags.some((x) => x.toLowerCase() === clean.toLowerCase())) return false;
+  task.tags.push(clean);
+  appendLog(task, 'tag added', clean, now);
+  return true;
+}
+
+export function removeTag(task, tag, now = new Date()) {
+  const before = (task.tags || []).length;
+  task.tags = (task.tags || []).filter((x) => x !== tag);
+  if (task.tags.length !== before) appendLog(task, 'tag removed', tag, now);
+}
+
+export const SNOOZES = { '1d': { label: '+1 day', days: 1 }, '2d': { label: '+2 days', days: 2 }, '1w': { label: '+1 week', days: 5 } };
+
+/** New due date for a snooze, in working days from the later of now and the current due date, keeping the time of day. */
+export function snoozeDate(task, kind, now = new Date(), settings = defaultSettings()) {
+  const s = SNOOZES[kind];
+  if (!s) throw new Error(`Unknown snooze ${kind}`);
+  const due = task.dueAt ? new Date(task.dueAt) : null;
+  const base = due && due > now ? due : now;
+  const time = due ? formatTime(due) : settings.defaultDueTime;
+  return atTime(addWorkingDays(base, s.days, settings.workingDays), time);
+}
+
+export function snoozeTask(task, kind, now = new Date(), settings = defaultSettings()) {
+  const next = snoozeDate(task, kind, now, settings);
+  task.dueAt = next.toISOString();
+  task.alerted = { ...(task.alerted || {}), due: null };
+  appendLog(task, 'snoozed', `${SNOOZES[kind].label} to ${formatStamp(next)}`, now);
+  return next;
+}
+
+/** Due date N months ahead at the default time, moved forward to a working day. */
+export function recallDue(now, months, settings = defaultSettings()) {
+  const d = new Date(now.getFullYear(), now.getMonth() + months, 1);
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(now.getDate(), lastDay));
+  while (settings.workingDays.length && !isWorkingDay(d, settings.workingDays)) d.setDate(d.getDate() + 1);
+  return atTime(d, settings.defaultDueTime);
+}
+
+/** Make the task a recall: hidden until `daysBefore` days before it is due. 0 or null clears it. */
+export function setRecall(task, daysBefore, now = new Date()) {
+  if (!daysBefore || !task.dueAt) {
+    task.showFrom = null;
+    appendLog(task, 'recall', 'cleared', now);
+    return null;
+  }
+  const due = new Date(task.dueAt);
+  const show = new Date(due.getFullYear(), due.getMonth(), due.getDate() - daysBefore);
+  task.showFrom = show.toISOString();
+  appendLog(task, 'recall', `shows from ${formatStamp(show)}`, now);
+  return show;
+}
+
+/** Counts for the start-of-day summary. */
+export function daySummary(state, now = new Date()) {
+  const open = state.tasks.filter(isOpen);
+  const visible = open.filter((t) => !isHiddenRecall(t, now));
+  return {
+    overdue: visible.filter((t) => isOverdue(t, now)).length,
+    dueToday: visible.filter((t) => t.dueAt && sameDay(new Date(t.dueAt), now) && !isOverdue(t, now)).length,
+    callBacks: open.filter((t) => t.callBackAt && sameDay(new Date(t.callBackAt), now)).length,
+    recallsToday: open.filter((t) => t.showFrom && sameDay(new Date(t.showFrom), now)).length,
+    open: visible.length,
+  };
+}
+
+export function summaryText(sum) {
+  const parts = [];
+  const n = (x, one, many) => `${x} ${x === 1 ? one : many}`;
+  parts.push(n(sum.overdue, 'overdue', 'overdue'));
+  parts.push(`${sum.dueToday} due today`);
+  parts.push(n(sum.callBacks, 'call-back today', 'call-backs today'));
+  if (sum.recallsToday) parts.push(n(sum.recallsToday, 'recall now showing', 'recalls now showing'));
+  return parts.join(', ') + '.';
+}
+
+/** Should the no-answer suggestion show? */
+export function noAnswerSuggestion(task, settings = defaultSettings()) {
+  const at = settings.noAnswerSuggestAt || 3;
+  if ((task.noAnswerCount || 0) < at) return null;
+  return `Called ${task.noAnswerCount} times with no answer. Consider an email or a letter instead.`;
+}
+
+// ----- undo -----
+const UNDO_LIMIT = 20;
+
+/** Remember a task as it is now, before a change. `task` may be a snapshot of a task about to be deleted. */
+export function pushUndo(state, label, task, now = new Date()) {
+  state.undo = state.undo || [];
+  state.undo.push({ label, at: now.toISOString(), id: task.id, task: JSON.parse(JSON.stringify(task)) });
+  if (state.undo.length > UNDO_LIMIT) state.undo.splice(0, state.undo.length - UNDO_LIMIT);
+}
+
+/** Put the last remembered task back as it was. Returns the undo entry, or null if there is nothing to undo. */
+export function applyUndo(state, now = new Date()) {
+  const entry = (state.undo || []).pop();
+  if (!entry) return null;
+  const restored = JSON.parse(JSON.stringify(entry.task));
+  appendLog(restored, 'undo', entry.label, now);
+  const i = state.tasks.findIndex((t) => t.id === entry.id);
+  if (i >= 0) state.tasks[i] = restored; else state.tasks.push(restored);
+  return entry;
+}
+
+/** All tasks' log entries, newest first, for the Activity log view. */
+export function activityLog(tasks, { limit = 300, query = '' } = {}) {
+  const needle = query.trim().toLowerCase();
+  const rows = [];
+  for (const t of tasks) {
+    const title = displayTitle(t);
+    for (const e of t.log || []) {
+      if (needle && !`${title} ${e.action} ${e.detail || ''}`.toLowerCase().includes(needle)) continue;
+      rows.push({ at: e.at, action: e.action, detail: e.detail || '', taskId: t.id, title });
+    }
+  }
+  rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return rows.slice(0, limit);
 }
